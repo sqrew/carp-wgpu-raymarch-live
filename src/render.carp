@@ -34,19 +34,24 @@
     Sdf.Wgsl.box "\n"
     Sdf.Wgsl.plane "\n"
     Sdf.Wgsl.repeat "\n"
+    Sdf.Wgsl.smooth-subtract "\n"
     
     "fn worldSDF(p: vec3<f32>) -> f32 {
         let p_rep = repeat(p, vec3<f32>(10.0, 0.0, 10.0));
         let box = sdBox(p_rep, vec3<f32>(0.5, 0.5, 0.5));
+        let sph = sdSphere(p_rep, 0.6);
+        let artifact = ssub(sph, box, 0.1);
         let floor = sdPlane(p, vec3<f32>(0.0, 1.0, 0.0), 1.0);
-        return min(box, floor);
+        return min(artifact, floor);
     }
 
     fn worldMaterial(p: vec3<f32>) -> i32 {
         let p_rep = repeat(p, vec3<f32>(10.0, 0.0, 10.0));
         let box = sdBox(p_rep, vec3<f32>(0.5, 0.5, 0.5));
+        let sph = sdSphere(p_rep, 0.6);
+        let artifact = ssub(sph, box, 0.1);
         let floor = sdPlane(p, vec3<f32>(0.0, 1.0, 0.0), 1.0);
-        if (box < floor) { return 0; }
+        if (artifact < floor) { return 0; }
         return 1;
     }
 

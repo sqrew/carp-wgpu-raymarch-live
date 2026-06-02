@@ -25,11 +25,12 @@
             (Result.Error e) (do (println* "Renderer Error: " &e) (Init.destroy-app app) -1)
             (Result.Success ren)
               (let [eng (Engine.new aspect)
-                    input (Input.create win)]
+                    input (Input.create win)
+                    counter 0]
                 (do
                   (println* "Real-time Raymarcher ready. WASD to fly. Mouse to look. ESC to quit.")
                   (while (and (= (GLFW.window-should-close win) 0)
-                              (= (GLFW.get-key win GLFW.Keycode.ESCAPE) GLFW.RELEASE))
+                              (= (GLFW.get-key win GLFW.ESCAPE) GLFW.RELEASE))
                     (do
                       (GLFW.poll-events)
                       
@@ -40,7 +41,12 @@
                       ;; 2. Tick
                       (Engine.tick! &eng)
                       
-                      ;; 3. Render
+                      ;; 3. Heartbeat
+                      (set! counter (inc counter))
+                      (when (= 0 (Int.mod counter 60))
+                        (println* "Camera GPS: " (Vec3.prn (Camera.pos (Engine.camera &eng)))))
+
+                      ;; 4. Render
                       (let [cam (Engine.camera &eng)
                             time (Clock.total (Engine.clock &eng))]
                         (do
