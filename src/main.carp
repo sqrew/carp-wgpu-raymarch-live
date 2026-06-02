@@ -1,58 +1,55 @@
-; main.carp -- Full Loop with Polished 1.2.0 Camera for carp-wgpu-pointcloud
 (load "init.carp")
 (load "engine.carp")
 (load "render.carp")
 (load "input.carp")
 
-; Load foundations and camera
-(load "../carp-handle/handle.carp")
-(load "../carp-stablepool/stable_pool.carp")
-(load "../carp-gametime/gametime.carp")
-(load "../carp-color/color.carp")
-(load "../carp-gamecam/camera.carp")
-
-(use Handle)
-(use StablePool)
-(use Clock)
-(use Color)
 (use Init)
 (use Engine)
 (use Renderer)
+(use Input)
 (use GLFW)
 (use Camera)
-(use Input)
+(use Clock)
 
 (defn main []
   (let [width 1280
-        height 720]
-    (match (Init.create-app width height "carp-wgpu-pointcloud")
+        height 720
+        aspect (/ (Double.from-int width) (Double.from-int height))]
+    (match (Init.create-app width height "Neon Infinite (Real-Time)")
       (Result.Error e) (do (println* "Initialization Error: " &e) -1)
       (Result.Success app)
-        (match (Renderer.create @(App.ctx &app) width height)
-          (Result.Error e) (do (println* "Renderer Error: " &e) (Init.destroy-app app) -1)
-          (Result.Success ren)
-            (let [engine (Engine.new (/ (the Double (from-int width)) (the Double (from-int height))))
-                  input (Input.create @(App.win &app))
-                  win @(App.win &app)
-                  ctx @(App.ctx &app)
-                  surf @(App.surf &app)]
-              (do
-                (println* "Engine and Renderer ready. Starting 3D Neon Cloud loop...")
-                
-                (while (= (GLFW.window-should-close win) 0)
-                  (do
-                    (GLFW.poll-events)
-                    
-                    ;; 1. Input
-                    (Input.update! &input)
-                    (Engine.process-input! &engine &input)
-                    
-                    ;; 2. Logic (CPU)
-                    (Engine.tick! &engine)
-                    
-                    ;; 3. Graphics (GPU)
-                    (Renderer.render-frame ctx surf &ren &engine)))
-                
-                (println* "Shutting down...")
-                (Init.destroy-app app)
-                0))))))
+        (let [ctx @(App.ctx &app)
+              win @(App.win &app)
+              surf @(App.surf &app)]
+          (match (Renderer.create ctx (WGPURender.surface-format surf))
+            (Result.Error e) (do (println* "Renderer Error: " &e) (Init.destroy-app app) -1)
+            (Result.Success ren)
+              (let [eng (Engine.new aspect)]
+                (do
+                  (println* "Real-time Raymarcher ready. WASD to fly. ESC to quit.")
+                  (let [counter 0]
+                    (while (= (GLFW.window-should-close win) 0)
+                      (do
+                        (GLFW.poll-events)
+                        (when (= (GLFW.get-key win GLFW.ESCAPE) GLFW.PRESS)
+                          (GLFW.set-window-should-close win 1))
+                        
+                        (Engine.tick! &eng)
+                        (Input.handle-input win &eng)
+                        
+                        (set! counter (inc counter))
+                        (when (= 0 (Int.mod counter 60)) (println* "Heartbeat: Frame " (Int.str counter)))
+
+                        (let [cam (Engine.camera &eng)
+                              time (Clock.total (Engine.clock &eng))]
+                          (do
+                            (Renderer.update-uniforms! ctx &ren 
+                                                       time 
+                                                       width height 
+                                                       (Camera.pos cam) 
+                                                       (Camera.front cam))
+                            (Renderer.draw surf ctx &ren))))))
+                  
+                  (println* "Shutting down...")
+                  (Init.destroy-app app)
+                  0)))))))
