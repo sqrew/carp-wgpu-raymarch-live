@@ -12,7 +12,7 @@
 (defmodule Engine
   (defn new [aspect]
     (Engine.init 
-      (Camera.new (Vec3.new 0.0 1.0 10.0) -90.0 0.0 aspect)
+      (Camera.new (Vec3.new 0.0 5.0 20.0) -90.0 0.0 aspect)
       (Clock.new)))
 
   (defn tick! [eng]

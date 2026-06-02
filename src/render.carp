@@ -5,11 +5,9 @@
 (load "../../carp-sdf/sdf.carp")
 (load "../../carp-raymarch/raymarch.carp")
 (load "../../carp-render/visibility.carp")
-(load "../carp-gamecam/camera.carp")
 
 (use WGPU)
 (use WGPURender)
-(use Camera)
 
 (deftype Renderer [
   pipeline (Ptr WGPURenderPipelineWrapper)
@@ -23,7 +21,7 @@
         time: f32, 
         width: f32, 
         height: f32, 
-        pad0: f32,
+        _pad0: f32,
         cam_pos: vec4<f32>, 
         cam_dir: vec4<f32>
     }
@@ -31,27 +29,18 @@
 
     "
     Sdf.Wgsl.sphere "\n"
-    Sdf.Wgsl.box "\n"
     Sdf.Wgsl.plane "\n"
-    Sdf.Wgsl.repeat "\n"
-    Sdf.Wgsl.smooth-subtract "\n"
     
     "fn worldSDF(p: vec3<f32>) -> f32 {
-        let p_rep = repeat(p, vec3<f32>(4.0, 0.0, 4.0));
-        let box = sdBox(p_rep, vec3<f32>(0.4, 0.4, 0.4));
-        let sph = sdSphere(p_rep, 0.5);
-        let artifact = ssub(sph, box, 0.1);
+        let sph = sdSphere(p, 2.0);
         let floor = sdPlane(p, vec3<f32>(0.0, 1.0, 0.0), 1.0);
-        return min(artifact, floor);
+        return min(sph, floor);
     }
 
     fn worldMaterial(p: vec3<f32>) -> i32 {
-        let p_rep = repeat(p, vec3<f32>(4.0, 0.0, 4.0));
-        let box = sdBox(p_rep, vec3<f32>(0.4, 0.4, 0.4));
-        let sph = sdSphere(p_rep, 0.5);
-        let artifact = ssub(sph, box, 0.1);
+        let sph = sdSphere(p, 2.0);
         let floor = sdPlane(p, vec3<f32>(0.0, 1.0, 0.0), 1.0);
-        if (artifact < floor) { return 0; }
+        if (sph < floor) { return 0; }
         return 1;
     }
 
@@ -98,7 +87,8 @@
             var albedo = vec3<f32>(0.1);
             var emit = vec3<f32>(0.0);
             if (id == 0) {
-                emit = vec3<f32>(0.0, 0.5, 1.0) * (0.5 + 0.5 * sin(u.time));
+                // Flash the sphere to prove uniforms are updating
+                emit = vec3<f32>(1.0, 0.0, 0.0) * (0.5 + 0.5 * sin(u.time * 5.0));
             }
             
             let light_pos = vec3<f32>(10.0, 10.0, 10.0);
@@ -108,14 +98,10 @@
             
             let diff = max(0.0, dot(n, light_dir));
             var color = albedo * diff * s * ao + emit;
-            
-            let fog_amount = 1.0 - exp(-hit.t * 0.02);
-            color = mix(color, vec3<f32>(0.02, 0.02, 0.03), fog_amount);
-            
             return vec4<f32>(color, 1.0);
         }
         
-        return vec4<f32>(0.02, 0.02, 0.03, 1.0);
+        return vec4<f32>(0.05, 0.05, 0.08, 1.0);
     }
 "))
 
@@ -137,13 +123,13 @@
                  (Double.to-float (Double.from-int width))
                  (Double.to-float (Double.from-int height))
                  0.0f
-                 (Double.to-float @(Vec3.x cam-pos))
-                 (Double.to-float @(Vec3.y cam-pos))
-                 (Double.to-float @(Vec3.z cam-pos))
+                 (Double.to-float @(Vector3.x cam-pos))
+                 (Double.to-float @(Vector3.y cam-pos))
+                 (Double.to-float @(Vector3.z cam-pos))
                  1.0f
-                 (Double.to-float @(Vec3.x cam-dir))
-                 (Double.to-float @(Vec3.y cam-dir))
-                 (Double.to-float @(Vec3.z cam-dir))
+                 (Double.to-float @(Vector3.x cam-dir))
+                 (Double.to-float @(Vector3.y cam-dir))
+                 (Double.to-float @(Vector3.z cam-dir))
                  0.0f ]]
       (WGPURender.update-uniform-buffer ctx @(Renderer.u-buffer ren) &data)))
 
