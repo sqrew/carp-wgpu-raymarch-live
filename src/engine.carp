@@ -1,5 +1,6 @@
 (load "../carp-gamecam/camera.carp")
 (load "../carp-gametime/gametime.carp")
+(load "input.carp")
 
 (use Camera)
 (use Clock)
@@ -12,8 +13,24 @@
 (defmodule Engine
   (defn new [aspect]
     (Engine.init 
-      (Camera.new (Vec3.new 0.0 5.0 20.0) -90.0 0.0 aspect)
+      (Camera.new (Vec3.new 5.0 2.0 5.0) -90.0 0.0 aspect)
       (Clock.new)))
+
+  (defn process-input! [e input]
+    (let [dt (Clock.unscaled-dt (Engine.clock e))
+          cam (Engine.camera e)
+          speed (* 10.0 dt)
+          sensitivity 0.1
+          dx @(InputState.deltaX input)
+          dy @(InputState.deltaY input)]
+      (do
+        (Camera.rotate! cam (* dx sensitivity) (- 0.0 (* dy sensitivity)))
+        (when @(InputState.w input) (Camera.move-forward! cam speed))
+        (when @(InputState.s input) (Camera.move-forward! cam (- 0.0 speed)))
+        (when @(InputState.a input) (Camera.move-right! cam (- 0.0 speed)))
+        (when @(InputState.d input) (Camera.move-right! cam speed))
+        (when @(InputState.q input) (Camera.move-up! cam (- 0.0 speed)))
+        (when @(InputState.e input) (Camera.move-up! cam speed)))))
 
   (defn tick! [eng]
     (Clock.tick! (Engine.clock eng)))

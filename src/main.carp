@@ -15,7 +15,7 @@
   (let [width 1280
         height 720
         aspect (/ (Double.from-int width) (Double.from-int height))]
-    (match (Init.create-app width height "WGPU Raymarcher: Static Test")
+    (match (Init.create-app width height "Neon Infinite (Real-Time)")
       (Result.Error e) (do (println* "Initialization Error: " &e) -1)
       (Result.Success app)
         (let [ctx @(App.ctx &app)
@@ -24,24 +24,31 @@
           (match (Renderer.create ctx (WGPURender.surface-format surf))
             (Result.Error e) (do (println* "Renderer Error: " &e) (Init.destroy-app app) -1)
             (Result.Success ren)
-              (let [time 0.0]
+              (let [eng (Engine.new aspect)
+                    input (Input.create win)]
                 (do
-                  (println* "Renderer ready. STATIC TEST. Window should show red screen or sphere.")
+                  (println* "Real-time Raymarcher ready. WASD to fly. Mouse to look. ESC to quit.")
                   (while (and (= (GLFW.window-should-close win) 0)
-                              (= (GLFW.get-key win GLFW.ESCAPE) GLFW.RELEASE))
+                              (= (GLFW.get-key win GLFW.Keycode.ESCAPE) GLFW.RELEASE))
                     (do
                       (GLFW.poll-events)
-                      (set! time (+ time 0.016))
                       
-                      ;; HARDCODED CAMERA FOR STATIC TEST
-                      (let [cam-pos (Vector3.init 0.0 5.0 10.0)
-                            cam-dir (Vector3.init 0.0 -0.5 -1.0)]
+                      ;; 1. Input
+                      (Input.update! &input)
+                      (Engine.process-input! &eng &input)
+                      
+                      ;; 2. Tick
+                      (Engine.tick! &eng)
+                      
+                      ;; 3. Render
+                      (let [cam (Engine.camera &eng)
+                            time (Clock.total (Engine.clock &eng))]
                         (do
                           (Renderer.update-uniforms! ctx &ren 
                                                      time 
                                                      width height 
-                                                     &cam-pos 
-                                                     &cam-dir)
+                                                     (Camera.pos cam) 
+                                                     (Camera.front cam))
                           (Renderer.draw surf ctx &ren)))))
                   
                   (println* "Shutting down...")
