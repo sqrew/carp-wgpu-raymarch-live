@@ -39,9 +39,45 @@
     Sdf.Wgsl.rotate-x "\n"
     Sdf.Wgsl.rotate-y "\n"
     Sdf.Wgsl.rotate-z "\n"
+    Raymarch.Wgsl.core "\n"
+    Visibility.Wgsl.core "\n"
     
-    "fn hash(p: vec2<f32>) -> f32 {
-        return fract(sin(dot(p, vec2<f32>(12.9898, 78.233))) * 43758.5453);
+    "
+    // --- COMPLEX MATH (from Masterpiece) ---
+    fn complex_mult(a: vec2<f32>, b: vec2<f32>) -> vec2<f32> { return vec2<f32>(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+    fn complex_mag_squared(z: vec2<f32>) -> f32 { return z.x * z.x + z.y * z.y; }
+    fn complex_div(a: vec2<f32>, b: vec2<f32>) -> vec2<f32> {
+        let b_mag_sq = complex_mag_squared(b);
+        if (b_mag_sq < 0.0001) { return vec2<f32>(0.0, 0.0); }
+        return vec2<f32>(a.x * b.x + a.y * b.y, a.y * b.x - a.x * b.y) / b_mag_sq;
+    }
+
+    // --- FRACTAL ENGINES ---
+    fn mandelbrot(c: vec2<f32>) -> f32 {
+        var z = vec2<f32>(0.0);
+        for (var i = 0u; i < 32u; i++) {
+            if (complex_mag_squared(z) > 4.0) { return f32(i) / 32.0; }
+            z = complex_mult(z, z) + c;
+        }
+        return 1.0;
+    }
+
+    fn newton_fractal(start_z: vec2<f32>, t: f32) -> f32 {
+        var z = start_z;
+        let a = vec2<f32>(0.5 + 0.3 * sin(t * 0.7), 0.2 + 0.4 * cos(t * 0.9));
+        let b = vec2<f32>(-0.8 + 0.6 * cos(t * 1.1), 0.3 + 0.5 * sin(t * 0.8));
+        
+        for (var i = 0u; i < 24u; i++) {
+            let z2 = complex_mult(z, z);
+            let z3 = complex_mult(z2, z);
+            let fz = z3 + complex_mult(a, z2) + b;
+            let dfz = vec2<f32>(3.0, 0.0) * z2 + vec2<f32>(2.0, 0.0) * complex_mult(a, z);
+            if (complex_mag_squared(dfz) < 0.0001) { break; }
+            let z_next = z - complex_div(fz, dfz);
+            if (complex_mag_squared(z_next - z) < 0.0001) { break; }
+            z = z_next;
+        }
+        return fract(atan2(z.y, z.x) / 6.28 + 0.5);
     }
 
     fn palette(t: f32) -> vec3<f32> {
@@ -52,57 +88,75 @@
         return a + b * cos(6.28318 * (c * t + d));
     }
 
-    fn noise3(p: vec3<f32>) -> f32 {
-        let i = floor(p);
-        let f = fract(p);
-        let u = f * f * (3.0 - 2.0 * f);
-        let a = hash(i.xy + i.z);
-        let b = hash(i.xy + vec2<f32>(1.0, 0.0) + i.z);
-        let c = hash(i.xy + vec2<f32>(0.0, 1.0) + i.z);
-        let d = hash(i.xy + 1.0 + i.z);
-        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y); 
+    fn menger(p_in: vec3<f32>) -> f32 {
+        var p = p_in;
+        var d = sdBox(p, vec3<f32>(1.0));
+        var s = 1.0;
+        for (var m = 0; m < 3; m++) {
+            let a = fract(p * s * 0.5 + 0.5) - 0.5;
+            p = abs(a);
+            s *= 3.0;
+            let da = max(p.x, p.y);
+            let db = max(p.y, p.z);
+            let dc = max(p.z, p.x);
+            let c = (step(0.16, min(da, min(db, dc))) - 1.0) / s;
+            d = max(d, c);
+        }
+        return d;
+    }
+
+    fn mandelbox(p_in: vec3<f32>) -> f32 {
+        let scale = 2.5;
+        var p = p_in;
+        var v = p;
+        var dr = 1.0;
+        for (var i = 0; i < 4; i++) {
+            v = clamp(v, vec3<f32>(-1.0), vec3<f32>(1.0)) * 2.0 - v;
+            let r2 = dot(v, v);
+            if (r2 < 0.5) { v = v * 2.0; dr = dr * 2.0; }
+            else if (r2 < 1.0) { let f = 1.0 / r2; v = v * f; dr = dr * f; }
+            v = v * scale + p;
+            dr = dr * abs(scale) + 1.0;
+        }
+        return length(v) / abs(dr);
     }
 
     fn worldSDF(p_in: vec3<f32>) -> f32 {
-        // --- 1. WORLD WARP (Tunnel) ---
-        let angle = atan2(p_in.x, p_in.y);
-        let radius = length(p_in.xy);
-        let p = vec3<f32>(angle * 10.0, radius - 10.0, p_in.z);
+        let floor_dist = sdPlane(p_in, vec3<f32>(0.0, 1.0, 0.0), 1.0);
+        let p_rep = repeat(p_in, vec3<f32>(15.0, 0.0, 15.0));
+        let d_bound = length(p_rep) - 5.0;
+        if (d_bound > 0.1) { return min(d_bound, floor_dist); }
         
-        let floor_dist = 1.0 - abs(radius - 10.0); 
+        let cell_id = floor(p_in.xz / 15.0 + 0.5);
+        let h = fract(sin(dot(cell_id, vec2<f32>(12.9898, 78.233))) * 43758.5453);
         
-        let p_rep = repeat(p, vec3<f32>(6.0, 0.0, 6.0));
-        let cell_id = floor(p.xz / 6.0 + 0.5);
-        let h = hash(cell_id);
-        
-        // --- 2. FRACTAL FOLD (KIFS) ---
+        let morph = 0.5 + 0.5 * sin(u.time * 0.4 + h * 6.28);
         var q = p_rep;
-        let growth = 0.5 + 0.5 * sin(u.time + h * 6.28);
+        q = rotateY(q, u.time * 0.1 + h * 6.28);
         
-        for (var i = 0; i < 3; i++) {
-            q = abs(q) - (0.3 + 0.2 * growth);
-            q = rotateX(q, u.time * 0.1 + h);
-            q = rotateY(q, u.time * 0.2);
-        }
+        let m1 = menger(q / 2.0) * 2.0;
+        let m2 = mandelbox(q / 2.0) * 2.0;
+        let tower = mix(m1, m2, morph);
         
-        let box = sdBox(q, vec3<f32>(0.2 + 0.1 * growth));
-        let sph = sdSphere(q, 0.25);
-        let artifact = smin(box, sph, 0.05);
-        
-        return min(artifact, 10.0 - radius); // Stay inside tunnel
+        return min(tower, floor_dist);
     }
 
     fn worldMaterial(p_in: vec3<f32>) -> i32 {
-        let radius = length(p_in.xy);
-        if (radius > 9.5) { return 0; } 
-        return 1; 
+        let p_rep = repeat(p_in, vec3<f32>(15.0, 0.0, 15.0));
+        let floor_dist = sdPlane(p_in, vec3<f32>(0.0, 1.0, 0.0), 1.0);
+        let cell_id = floor(p_in.xz / 15.0 + 0.5);
+        let h = fract(sin(dot(cell_id, vec2<f32>(12.9898, 78.233))) * 43758.5453);
+        let morph = 0.5 + 0.5 * sin(u.time * 0.4 + h * 6.28);
+        
+        let m1 = menger(p_rep / 2.0) * 2.0;
+        let m2 = mandelbox(p_rep / 2.0) * 2.0;
+        let tower = mix(m1, m2, morph);
+        
+        if (tower < floor_dist) { return 0; }
+        return 1;
     }
 
-    "
-    Raymarch.Wgsl.core "\n"
-    Visibility.Wgsl.core "\n"
-    
-    "struct VertexOutput {
+    struct VertexOutput {
         @builtin(position) position: vec4<f32>,
         @location(0) uv: vec2<f32>,
     }
@@ -125,75 +179,42 @@
         let aspect = u.width / u.height;
         let uv_orig = (in.uv * 2.0 - 1.0);
         
-        // --- 3. DIGITAL GLITCH (Chromatic Aberration) ---
-        let shift = 0.005 * sin(u.time * 10.0);
-        let uv_r = uv_orig * vec2<f32>(aspect, 1.0);
-        let uv_g = (uv_orig + vec2<f32>(shift, 0.0)) * vec2<f32>(aspect, 1.0);
-        let uv_b = (uv_orig - vec2<f32>(shift, 0.0)) * vec2<f32>(aspect, 1.0);
-        
         let ro = u.cam_pos.xyz;
         let front = normalize(u.cam_dir.xyz);
         let right = normalize(cross(front, vec3<f32>(0.0, 1.0, 0.0)));
         let up = cross(right, front);
+        let rd = normalize(uv_orig.x * right + uv_orig.y * up + front * 1.5);
         
-        // Parallel traces
-        let rd_r = normalize(uv_r.x * right + uv_r.y * up + front * 1.5);
-        let hit_r = march(ro, rd_r, 80u, 100.0, 0.01, 0.01, 0.01);
+        let hit = march(ro, rd, 100u, 300.0, 0.01, 0.001, 0.01);
         
-        let rd_g = normalize(uv_g.x * right + uv_g.y * up + front * 1.5);
-        let hit_g = march(ro, rd_g, 40u, 100.0, 0.02, 0.01, 0.01);
+        let sun_dir = normalize(vec3<f32>(0.0, 0.1, -1.0));
+        var background = vec3<f32>(0.01, 0.005, 0.02);
         
-        let rd_b = normalize(uv_b.x * right + uv_b.y * up + front * 1.5);
-        let hit_b = march(ro, rd_b, 40u, 100.0, 0.02, 0.01, 0.01);
-        
-        var final_color = vec3<f32>(0.01, 0.01, 0.02);
-        
-        if (hit_r.hit) {
-            let n = hit_r.normal;
-            let p = hit_r.p;
+        if (hit.hit) {
+            let n = hit.normal;
+            let p = hit.p;
+            let id = hit.material_id;
             
-            let angle = atan2(p.x, p.y);
-            let hue = fract(p.z * 0.05 + u.time * 0.1 + angle * 0.5);
-            let emit_color = palette(hue);
-            
-            let light_pos = ro + vec3<f32>(0.0, 5.0, 0.0);
-            let light_dir = normalize(light_pos - p);
-            let s = shadow(p + n * 0.1, light_dir, 0.1, 10.0, 8.0, 16u, 0.01);
-            let ao = ambientOcclusion(p, n, 0.2, 3u);
-            
-            let id = worldMaterial(p);
+            var base_color = vec3<f32>(0.0);
             if (id == 0) {
-                final_color.r = emit_color.r * s * ao * 2.0;
+                let local_p = repeat(p, vec3<f32>(15.0, 0.0, 15.0));
+                let f_coord = local_p.xz * 0.5;
+                let m_val = mandelbrot(f_coord);
+                let n_val = newton_fractal(f_coord, u.time * 0.3);
+                let metamorphosis = 0.5 + 0.5 * sin(u.time * 0.5 + p.y * 0.2);
+                let final_f = mix(m_val, n_val, metamorphosis);
+                base_color = palette(final_f + u.time * 0.05) * 1.5;
             } else {
-                final_color.r = 0.1 * s * ao;
+                let grid = step(0.96, fract(p.x * 0.5)) + step(0.96, fract(p.z * 0.5));
+                base_color = mix(vec3<f32>(0.01), vec3<f32>(0.0, 0.6, 1.0), grid);
             }
+            
+            let s = shadow(p + n * 0.1, sun_dir, 0.1, 30.0, 8.0, 16u, 0.01);
+            let ao = ambientOcclusion(p, n, 0.2, 3u);
+            let fog = 1.0 - exp(-hit.t * 0.02);
+            return vec4<f32>(mix(base_color * s * ao, background, fog), 1.0);
         }
-        
-        if (hit_g.hit) {
-            let p = hit_g.p;
-            let angle = atan2(p.x, p.y);
-            let hue = fract(p.z * 0.05 + u.time * 0.1 + angle * 0.5);
-            let emit_color = palette(hue);
-            let id = worldMaterial(p);
-            if (id == 0) { final_color.g = emit_color.g; } else { final_color.g = 0.05; }
-        }
-        
-        if (hit_b.hit) {
-            let p = hit_b.p;
-            let angle = atan2(p.x, p.y);
-            let hue = fract(p.z * 0.05 + u.time * 0.1 + angle * 0.5);
-            let emit_color = palette(hue);
-            let id = worldMaterial(p);
-            if (id == 0) { final_color.b = emit_color.b; } else { final_color.b = 0.05; }
-        }
-        
-        let scanline = sin(in.uv.y * 800.0) * 0.04;
-        final_color -= scanline;
-        
-        let fog = 1.0 - exp(-hit_r.t * 0.04);
-        final_color = mix(final_color, vec3<f32>(0.01, 0.01, 0.02), fog);
-        
-        return vec4<f32>(final_color, 1.0);
+        return vec4<f32>(background, 1.0);
     }
 "))
 
